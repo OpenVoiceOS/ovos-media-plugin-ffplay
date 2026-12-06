@@ -6,6 +6,7 @@ subprocess mocking here, unlike test_backends.py / test_e2e.py) and checks
 end-of-track and after an explicit mid-play stop().
 """
 import os
+import threading
 import time
 import unittest
 import wave
@@ -63,6 +64,17 @@ class TestNoZombies(unittest.TestCase):
                 break
             time.sleep(0.1)
         self.assertFalse(_is_zombie(pid), f"pid {pid} left as zombie after stop()")
+
+    def test_player_outlives_the_thread_that_called_play(self):
+        """The kernel kills the child when the thread that started it ends."""
+        _make_wav(self._wav.name, duration=3)
+        player = FFPlayAudioPlayer()
+        self.addCleanup(player.stop)
+        caller = threading.Thread(target=player.play, args=(self._wav.name,))
+        caller.start()
+        caller.join()
+        self.assertFalse(player.end_of_media.wait(1),
+                         "ffplay ended with the thread that called play()")
 
 
 if __name__ == "__main__":

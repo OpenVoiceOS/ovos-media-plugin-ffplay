@@ -6,6 +6,7 @@ caller sees the exit through `poll()` or `wait()`.
 """
 import itertools
 import queue
+import subprocess
 import threading
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -116,7 +117,8 @@ class FakePopen:
         """Patch the `subprocess` and `threading` of the engine; returns
         the started patcher."""
         patcher = patch.multiple(
-            ffplay_engine, subprocess=SimpleNamespace(Popen=self),
+            ffplay_engine,
+            subprocess=SimpleNamespace(Popen=self, DEVNULL=subprocess.DEVNULL),
             threading=SimpleNamespace(**{**vars(threading),
                                          "Thread": RecordingThread}))
         patcher.start()

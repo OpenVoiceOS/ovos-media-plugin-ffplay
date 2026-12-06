@@ -1,33 +1,26 @@
 import ctypes
-import os
 import signal
 import subprocess
 import sys
 import threading
 import time
-from typing import Optional, Callable
+from concurrent.futures import Future
+from typing import Callable, List, Optional
 
 Callback = Callable[[], None]  # for typing
-EndCallback = Callable[[str, Optional[int]], None]  # (media_path, exit code)
+EndCallback = Callable[[str, int, bool], None]  # (media_path, exit code, ended by stop())
 
 
 def _die_with_parent() -> None:
-    """``preexec_fn`` for the ffplay child: ask the kernel to SIGKILL it if
-    this process dies without a chance to kill it itself (e.g. ``kill -9``
-    on the daemon) - without this, an orphaned ffplay child gets reparented
-    to init and plays to completion instead of dying with its parent.
+    """``preexec_fn`` of the ffplay child: the kernel kills it when the
+    thread that started it ends, so a killed daemon leaves no ffplay behind."""
+    _libc.prctl(1, signal.SIGKILL)  # 1 is PR_SET_PDEATHSIG
 
-    ``PR_SET_PDEATHSIG`` (prctl arg 1) is Linux-only and best-effort: if the
-    parent is itself later reparented (e.g. by a supervisor doing its own
-    double-fork), the signal is not reapplied. Any failure to set it (no
-    libc.so.6, non-Linux) is silently ignored rather than blocking playback
-    over a defense-in-depth safety net.
-    """
-    try:
-        libc = ctypes.CDLL("libc.so.6", use_errno=True)
-        libc.prctl(1, signal.SIGKILL)  # 1 == PR_SET_PDEATHSIG
-    except Exception:
-        pass
+
+try:
+    _libc = ctypes.CDLL("libc.so.6") if sys.platform.startswith("linux") else None
+except OSError:  # a Linux with another libc
+    _libc = None
 
 
 class FFPlayAudioPlayer:
@@ -67,7 +60,7 @@ class FFPlayAudioPlayer:
         self.on_resume = on_resume
         self._callbacks_enabled = True
         self._volume = 100
-        # Every play() takes a new turn. The monitor of an older turn ends
+        # Every play() takes a new turn. The thread of an older turn ends
         # silently, so a late exit never touches the state of the newer track.
         self._lock = threading.Lock()
         self._turn: int = 0
@@ -123,21 +116,13 @@ class FFPlayAudioPlayer:
             self.media_path = media_path
             self._volume = volume
             self.end_of_media.clear()
-            # Redirect stdout and stderr to /dev/null to avoid buffer overflow.
-            # preexec_fn is Linux-only best-effort (see _die_with_parent); on
-            # other platforms the child is spawned without it.
-            process = self.process = subprocess.Popen(
-                cmd,
-                stdout=open(os.devnull, 'w'),  # Redirect stdout to /dev/null
-                stderr=open(os.devnull, 'w'),  # Redirect stderr to /dev/null
-                preexec_fn=_die_with_parent if sys.platform.startswith("linux") else None
-            )
+            started = Future()
+            threading.Thread(target=self._run, args=(cmd, media_path, turn, started),
+                             daemon=True).start()
+            self.process = started.result()
             self.is_playing.set()
             self._start_ts = time.time()
             self._playback_time_accumulator = start_time
-            threading.Thread(target=self._monitor_playback,
-                             args=(process, media_path, turn),
-                             daemon=True).start()
         if self.on_track_start and self._callbacks_enabled:
             try:
                 self.on_track_start()
@@ -151,24 +136,31 @@ class FFPlayAudioPlayer:
             self.process.wait()  # reap now, a killed child is never reaped by anyone else
             self.process = None
 
-    def _monitor_playback(self, process, media_path: str, turn: int) -> None:
-        """Wait for ``process`` to exit, then call the end-of-track callback.
+    def _run(self, cmd: List[str], media_path: str, turn: int, started: Future) -> None:
+        """Start ffplay, wait for its exit, then call the end-of-track callback.
 
-        A turn that a newer play() replaced reports nothing. The exit code
-        passed on is None when stop() ended the process.
+        One thread does both, because the child dies with the thread that
+        started it. A turn that a newer play() replaced reports nothing.
         """
+        try:
+            process = subprocess.Popen(cmd, stdout=subprocess.DEVNULL,
+                                       stderr=subprocess.DEVNULL,
+                                       preexec_fn=_die_with_parent if _libc else None)
+        except OSError as e:
+            started.set_exception(e)
+            return
+        started.set_result(process)
         returncode = process.wait()
         with self._lock:
             if turn != self._turn:
                 return
-            if turn == self._stopped_turn:
-                returncode = None
+            stopped = turn == self._stopped_turn
             self.process = None
             self.is_playing.clear()
             self.end_of_media.set()
         if self.on_track_end and self._callbacks_enabled:
             try:
-                self.on_track_end(media_path, returncode)
+                self.on_track_end(media_path, returncode, stopped)
             except Exception as e:
                 print(f"Error in on_track_end callback: {e}")
 
@@ -194,7 +186,7 @@ class FFPlayAudioPlayer:
         """
         Resumes the media by sending the SIGCONT signal to the process.
         """
-        if not self.is_playing.is_set():
+        if self.process and not self.is_playing.is_set():
             self.process.send_signal(signal.SIGCONT)  # Send SIGCONT signal to resume the process
             self.is_playing.set()
             self._start_ts = time.time()

@@ -87,6 +87,39 @@ class TestFFPlayConformance(MediaBackendConformanceHarness):
                          [(PlaybackEvent.STOPPED, self.uri_b)],
                          self._describe(self.recorder.since(0)))
 
+    def test_stop_reported_after_the_next_start_is_stopped(self):
+        """The monitor of A reports its stop after B started and cleared
+        the stop flag of the template."""
+        gate, at_gate = threading.Event(), threading.Event()
+        self.addCleanup(gate.set)
+        report_end = self.backend.ffplay.on_track_end
+
+        def held_end(uri, returncode, stopped):
+            at_gate.set()
+            assert gate.wait(self.event_timeout), "the end of A was not released"
+            report_end(uri, returncode, stopped)
+
+        self.backend.ffplay.on_track_end = held_end
+        self.start(self.uri_a)
+        self.assertTrue(self.backend.stop())
+        self.assertTrue(at_gate.wait(self.event_timeout), "monitor A did not report")
+        self.backend.ffplay.on_track_end = report_end
+        self.start(self.uri_b)
+        mark = self.recorder.mark()
+        gate.set()
+        self.settle()
+        self.assertEqual([(e, d.get("uri")) for e, d in self.recorder.since(mark)],
+                         [(PlaybackEvent.STOPPED, self.uri_a)],
+                         self._describe(self.recorder.since(0)))
+
+    def test_resume_after_stop_does_nothing(self):
+        self.start(self.uri_a)
+        self.backend.stop()
+        self.settle()
+        mark = self.recorder.mark()
+        self.backend.resume()
+        self.assertEqual(self.recorder.since(mark), [])
+
     def test_stop_before_play_does_not_stop_next_track(self):
         self.assertTrue(self.backend.load_track(self.uri_a))
         self.assertFalse(self.backend.stop())

@@ -1,4 +1,4 @@
-from typing import List, Optional
+from typing import List
 
 from ovos_media_plugin_ffplay.ffplay import FFPlayAudioPlayer
 from ovos_plugin_manager.templates.media import AudioPlayerBackend, PlaybackEvent
@@ -30,18 +30,19 @@ class FFPlayOCPAudioService(AudioPlayerBackend):
     def on_track_start(self, uri: str = ""):
         self.report(PlaybackEvent.TRACK_START, uri=self._loaded_uri)
 
-    def on_track_end(self, uri: str, returncode: Optional[int]):
-        """Called from the monitor thread of FFPlayAudioPlayer when the
-        process of the current track exits: at its natural end, after a
-        stop(), or because the uri was bad or unreachable.
+    def on_track_end(self, uri: str, returncode: int, stopped: bool):
+        """Called from the monitor thread when the process of ``uri`` exits.
 
-        ``returncode`` is None when stop() ended the process. A nonzero code
-        is an ERROR, never an end of media. report_track_end() is the only
-        place that tells STOPPED from END_OF_MEDIA, so never call it from
-        _stop().
+        The player knows which process stop() ended, so the event does not
+        depend on the stop flag of the template: a later play() clears it.
         """
-        error = f"ffplay exited with code {returncode}" if returncode else None
-        self.report_track_end(uri=uri, error=error)
+        if stopped:
+            self.report(PlaybackEvent.STOPPED, uri=uri)
+        elif returncode:
+            self.report(PlaybackEvent.ERROR, uri=uri,
+                        error=f"ffplay exited with code {returncode}")
+        else:
+            self.report(PlaybackEvent.END_OF_MEDIA, uri=uri)
 
     def load_track(self, uri: str, metadata: dict = None) -> bool:
         """Load a track for playback.
