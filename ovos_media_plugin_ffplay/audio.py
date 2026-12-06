@@ -30,7 +30,7 @@ class FFPlayAudioService(AudioBackend):
             self._track_start_callback(
                 self.track_info().get('name', self.ffplay.media_path))
 
-    def on_track_end(self):
+    def on_track_end(self, uri=None, returncode=None):
         self._track_start_callback(None)
 
     def play(self, repeat=False):

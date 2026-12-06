@@ -14,11 +14,7 @@ license = { text = "Apache-2.0" }
 requires-python = ">=3.10"
 keywords = ["ovos", "audio", "video", "OCP", "plugin"]
 dependencies = [
-    # floor kept resolvable against both the released v1 templates and the
-    # unreleased media-backend-v2 template this plugin targets; bump to
-    # ">=3.0.0a1,<4.0.0" once ovos-plugin-manager 3.0.0a1 releases (this PR
-    # merges only after that release).
-    "ovos-plugin-manager>=2.11.6a1,<4.0.0",
+    "ovos-plugin-manager>=3.1.1a1,<4.0.0",
     "ovos-utils>=0.5.0",
 ]
 classifiers = [
@@ -34,10 +30,7 @@ Homepage = "https://github.com/OpenVoiceOS/ovos-media-plugin-ffplay"
 test = [
     "pytest",
     "pytest-cov",
-    # end-to-end harness: drives the real backend through a real OCPMediaPlayer.
-    # [media] (the OCPPlayerHarness) lands in ovoscope 0.20.x; floor-pin so pip
-    # resolves it without --pre once published.
-    "ovoscope[media]>=0.20.0a1",
+    "ovoscope[media]>=1.13.0a3",
 ]
 
 # new ovos-media backend

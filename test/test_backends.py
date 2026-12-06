@@ -14,6 +14,7 @@ from ovos_plugin_manager.templates.media import AudioPlayerBackend, PlaybackEven
 from ovos_plugin_manager.templates.audio import AudioBackend
 from ovos_utils.fakebus import FakeBus
 
+from fake_ffplay import FakePopen
 from ovos_media_plugin_ffplay import FFPlayOCPAudioService
 from ovos_media_plugin_ffplay.audio import FFPlayAudioService, load_service
 
@@ -39,10 +40,14 @@ class TestNewBackend(unittest.TestCase):
         self.assertTrue(svc.can_pause)
 
 
-@patch("ovos_media_plugin_ffplay.ffplay.subprocess", MagicMock())
 class TestV2EventReporting(unittest.TestCase):
     """MediaBackend v2 contract: physical events go through report(), never
     the bus - the daemon owns every ``ovos.common_play.*`` transition."""
+
+    def setUp(self):
+        self.popen = FakePopen()
+        self.addCleanup(self.popen.patch().stop)
+        self.addCleanup(self.popen.end_all)
 
     def _service(self):
         svc = FFPlayOCPAudioService({}, bus=MagicMock())
@@ -64,17 +69,11 @@ class TestV2EventReporting(unittest.TestCase):
 
     def test_explicit_stop_reports_stopped_not_end_of_media(self):
         svc, events = self._service()
-        # keep the monitor thread's poll() loop alive until stop() kills it,
-        # like test_e2e.py's _mock_subprocess
-        with patch("ovos_media_plugin_ffplay.ffplay.subprocess") as sub:
-            sub.Popen.return_value.poll.return_value = None
-            svc.load_track(URI)
-            svc.play()
-            self.assertIsNotNone(svc.ffplay.process)
-            svc.stop()
-        # the monitor thread's on_track_end fires once the (mocked)
-        # process is gone - simulate that here since subprocess is mocked
-        svc.on_track_end()
+        svc.load_track(URI)
+        svc.play()
+        self.assertIsNotNone(svc.ffplay.process)
+        svc.stop()
+        self.popen.settle()
         self.assertIn((PlaybackEvent.STOPPED, {"uri": URI}), events)
         self.assertNotIn((PlaybackEvent.END_OF_MEDIA, {"uri": URI}), events)
 
@@ -89,12 +88,10 @@ class TestV2EventReporting(unittest.TestCase):
         # with a nonzero return code; that must never be mistaken for a
         # successful end-of-media just because the process exited.
         svc, events = self._service()
-        with patch("ovos_media_plugin_ffplay.ffplay.subprocess") as sub:
-            sub.Popen.return_value.poll.return_value = None
-            sub.Popen.return_value.returncode = 1
-            svc.load_track(URI)
-            svc.play()
-            svc.on_track_end()
+        svc.load_track(URI)
+        svc.play()
+        self.popen.processes[-1].exit(1)
+        self.popen.settle()
         error_events = [e for e in events if e[0] == PlaybackEvent.ERROR]
         self.assertEqual(len(error_events), 1)
         event, data = error_events[0]
@@ -104,12 +101,10 @@ class TestV2EventReporting(unittest.TestCase):
 
     def test_zero_exit_reports_end_of_media(self):
         svc, events = self._service()
-        with patch("ovos_media_plugin_ffplay.ffplay.subprocess") as sub:
-            sub.Popen.return_value.poll.return_value = None
-            sub.Popen.return_value.returncode = 0
-            svc.load_track(URI)
-            svc.play()
-            svc.on_track_end()
+        svc.load_track(URI)
+        svc.play()
+        self.popen.processes[-1].exit(0)
+        self.popen.settle()
         self.assertIn((PlaybackEvent.END_OF_MEDIA, {"uri": URI}), events)
 
     def test_full_verb_cycle_emits_no_common_play_bus_messages(self):
@@ -124,17 +119,14 @@ class TestV2EventReporting(unittest.TestCase):
 
         svc = FFPlayOCPAudioService({}, bus=bus)
         svc.bind_event_reporter(lambda event, **data: None)
-        with patch("ovos_media_plugin_ffplay.ffplay.subprocess") as sub:
-            sub.Popen.return_value.poll.return_value = None
-            svc.load_track(URI)
-            svc.play()
-            svc.on_track_start()
-            svc.pause()
-            svc.resume()
-            svc.get_track_position()
-            svc.set_track_position(1000)
-            svc.stop()
-            svc.on_track_end()
+        svc.load_track(URI)
+        svc.play()
+        svc.pause()
+        svc.resume()
+        svc.get_track_position()
+        svc.set_track_position(1000)
+        svc.stop()
+        self.popen.settle()
 
         self.assertEqual(seen, [], f"backend emitted state on the bus: {seen}")
 

@@ -1,4 +1,4 @@
-from typing import List
+from typing import List, Optional
 
 from ovos_media_plugin_ffplay.ffplay import FFPlayAudioPlayer
 from ovos_plugin_manager.templates.media import AudioPlayerBackend, PlaybackEvent
@@ -30,21 +30,18 @@ class FFPlayOCPAudioService(AudioPlayerBackend):
     def on_track_start(self, uri: str = ""):
         self.report(PlaybackEvent.TRACK_START, uri=self._loaded_uri)
 
-    def on_track_end(self, uri: str = ""):
-        # Called from FFPlayAudioPlayer's monitor thread whenever the
-        # ffplay process exits - whether that is a natural end-of-media
-        # (autoexit), a stop() we requested, or the child dying because the
-        # uri was bad/unreachable. report_track_end() is the only place
-        # that classifies the exit: a nonzero/failed exit is always an
-        # ERROR (never mistaken for a successful end-of-media just because
-        # the process exited), and otherwise it uses the base class's
-        # pending _stop_requested flag to tell an explicit stop from a
-        # natural end. Never call report_track_end from _stop() - it is
-        # observed exactly once, here.
-        proc = self.ffplay.process
-        rc = proc.returncode if proc is not None else None
-        error = f"ffplay exited with code {rc}" if rc else None
-        self.report_track_end(uri=self._loaded_uri, error=error)
+    def on_track_end(self, uri: str, returncode: Optional[int]):
+        """Called from the monitor thread of FFPlayAudioPlayer when the
+        process of the current track exits: at its natural end, after a
+        stop(), or because the uri was bad or unreachable.
+
+        ``returncode`` is None when stop() ended the process. A nonzero code
+        is an ERROR, never an end of media. report_track_end() is the only
+        place that tells STOPPED from END_OF_MEDIA, so never call it from
+        _stop().
+        """
+        error = f"ffplay exited with code {returncode}" if returncode else None
+        self.report_track_end(uri=uri, error=error)
 
     def load_track(self, uri: str, metadata: dict = None) -> bool:
         """Load a track for playback.
@@ -59,13 +56,11 @@ class FFPlayOCPAudioService(AudioPlayerBackend):
     def play(self):
         try:
             self.ffplay.play(self._loaded_uri)
-        except Exception as e:
+        except OSError as e:
             self.report(PlaybackEvent.ERROR, error=str(e), uri=self._loaded_uri)
 
     def _stop(self) -> bool:
-        was_playing = self.ffplay.process is not None
-        self.ffplay.stop()
-        return was_playing
+        return self.ffplay.stop()
 
     def pause(self):
         self.ffplay.pause()

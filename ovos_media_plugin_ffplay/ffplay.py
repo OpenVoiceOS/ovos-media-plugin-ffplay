@@ -8,6 +8,7 @@ import time
 from typing import Optional, Callable
 
 Callback = Callable[[], None]  # for typing
+EndCallback = Callable[[str, Optional[int]], None]  # (media_path, exit code)
 
 
 def _die_with_parent() -> None:
@@ -48,7 +49,7 @@ class FFPlayAudioPlayer:
 
     def __init__(self,
                  on_track_start: Optional[Callback] = None,
-                 on_track_end: Optional[Callback] = None,
+                 on_track_end: Optional[EndCallback] = None,
                  on_pause: Optional[Callback] = None,
                  on_resume: Optional[Callback] = None) -> None:
         """
@@ -66,6 +67,11 @@ class FFPlayAudioPlayer:
         self.on_resume = on_resume
         self._callbacks_enabled = True
         self._volume = 100
+        # Every play() takes a new turn. The monitor of an older turn ends
+        # silently, so a late exit never touches the state of the newer track.
+        self._lock = threading.Lock()
+        self._turn: int = 0
+        self._stopped_turn: int = 0
 
     @property
     def volume(self) -> int:
@@ -106,60 +112,65 @@ class FFPlayAudioPlayer:
         """
         volume = volume or self._volume
         volume = min(100, max(0, volume))
-        if self.process and self.process.poll() is None:
-            self.stop()
-
-        self.media_path = media_path
-        self._volume = volume
         if start_time:
             cmd = ['ffplay', '-volume', str(volume), '-ss', str(start_time), '-nodisp', '-autoexit', '-vn', media_path]
         else:
             cmd = ['ffplay', '-volume', str(volume), '-nodisp', '-autoexit', '-vn', media_path]
-        # Redirect stdout and stderr to /dev/null to avoid buffer overflow.
-        # preexec_fn is Linux-only best-effort (see _die_with_parent); on
-        # other platforms the child is spawned without it.
-        self.process = subprocess.Popen(cmd,
-                                        stdout=open(os.devnull, 'w'),  # Redirect stdout to /dev/null
-                                        stderr=open(os.devnull, 'w'),  # Redirect stderr to /dev/null
-                                        preexec_fn=_die_with_parent if sys.platform.startswith("linux") else None
-                                        )
-        self.is_playing.set()
-        self._start_ts = time.time()
-        self._playback_time_accumulator = start_time
+        with self._lock:
+            self._turn += 1
+            turn = self._turn
+            self._kill()
+            self.media_path = media_path
+            self._volume = volume
+            self.end_of_media.clear()
+            # Redirect stdout and stderr to /dev/null to avoid buffer overflow.
+            # preexec_fn is Linux-only best-effort (see _die_with_parent); on
+            # other platforms the child is spawned without it.
+            process = self.process = subprocess.Popen(
+                cmd,
+                stdout=open(os.devnull, 'w'),  # Redirect stdout to /dev/null
+                stderr=open(os.devnull, 'w'),  # Redirect stderr to /dev/null
+                preexec_fn=_die_with_parent if sys.platform.startswith("linux") else None
+            )
+            self.is_playing.set()
+            self._start_ts = time.time()
+            self._playback_time_accumulator = start_time
+            threading.Thread(target=self._monitor_playback,
+                             args=(process, media_path, turn),
+                             daemon=True).start()
         if self.on_track_start and self._callbacks_enabled:
             try:
                 self.on_track_start()
             except Exception as e:
                 print(f"Error in on_track_start callback: {e}")
 
-        # Monitor the process to detect when it finishes
-        self._monitor_playback()
-
-    def _monitor_playback(self) -> None:
-        """
-        Monitors the playback and calls the end-of-track callback when the process finishes.
-        """
-        self.end_of_media.clear()
-
-        def check_process():
-            try:
-                while self.process.poll() is None:  # Check if process is still running
-                    self.end_of_media.wait(1)  # Sleep a bit before checking again
-            except AttributeError:
-                pass # self.stop() called
-            self.is_playing.clear()
-            self.end_of_media.set()
-            # Once process ends, call the on_track_end callback
-            if self.on_track_end and self._callbacks_enabled:
-                try:
-                    self.on_track_end()
-                except Exception as e:
-                    print(f"Error in on_track_end callback: {e}")
+    def _kill(self) -> None:
+        """Kill the running process and reap it. The caller holds the lock."""
+        if self.process:
+            self.process.kill()
+            self.process.wait()  # reap now, a killed child is never reaped by anyone else
             self.process = None
 
-        # Start a background thread to monitor the playback process
-        monitor_thread = threading.Thread(target=check_process, daemon=True)
-        monitor_thread.start()
+    def _monitor_playback(self, process, media_path: str, turn: int) -> None:
+        """Wait for ``process`` to exit, then call the end-of-track callback.
+
+        A turn that a newer play() replaced reports nothing. The exit code
+        passed on is None when stop() ended the process.
+        """
+        returncode = process.wait()
+        with self._lock:
+            if turn != self._turn:
+                return
+            if turn == self._stopped_turn:
+                returncode = None
+            self.process = None
+            self.is_playing.clear()
+            self.end_of_media.set()
+        if self.on_track_end and self._callbacks_enabled:
+            try:
+                self.on_track_end(media_path, returncode)
+            except Exception as e:
+                print(f"Error in on_track_end callback: {e}")
 
     def wait_for_end_of_playback(self):
         self.end_of_media.wait()
@@ -193,17 +204,22 @@ class FFPlayAudioPlayer:
                 except Exception as e:
                     print(f"Error in on_resume callback: {e}")
 
-    def stop(self) -> None:
+    def stop(self) -> bool:
         """
         Stops the media playback and kills the `ffplay` process.
+
+        Returns:
+            bool: True if a process was playing.
         """
-        if self.process:
-            self.process.kill()
-            self.process.wait()  # reap now, killed children are never reaped by the monitor thread
+        with self._lock:
+            if not self.process:
+                return False
+            self._stopped_turn = self._turn
+            self._kill()
             self.is_playing.clear()
             self.end_of_media.set()
             self._playback_time_accumulator = self._start_ts = 0
-            self.process = None
+            return True
 
     def set_track_position(self, seconds: float):
         """
