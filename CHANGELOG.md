@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.0.0a1](https://github.com/OpenVoiceOS/ovos-media-plugin-ffplay/tree/1.0.0a1) (2026-12-07)
+
+[Full Changelog](https://github.com/OpenVoiceOS/ovos-media-plugin-ffplay/compare/0.0.5a1...1.0.0a1)
+
+**Breaking changes:**
+
+- feat!: port to MediaBackend v2 — report events, no bus state emission [\#14](https://github.com/OpenVoiceOS/ovos-media-plugin-ffplay/pull/14) ([JarbasAl](https://github.com/JarbasAl))
+
 ## [0.0.5a1](https://github.com/OpenVoiceOS/ovos-media-plugin-ffplay/tree/0.0.5a1) (2026-09-02)
 
 [Full Changelog](https://github.com/OpenVoiceOS/ovos-media-plugin-ffplay/compare/0.0.4a1...0.0.5a1)
