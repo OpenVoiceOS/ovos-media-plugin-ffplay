@@ -14,6 +14,7 @@ import tempfile
 import time
 import unittest
 import wave
+from unittest import mock
 
 from ovos_plugin_manager.templates.media import PlaybackEvent
 
@@ -33,6 +34,12 @@ def _make_silent_wav(path: str, duration: float = 0.5, rate: int = 8000):
                                      stdout=subprocess.DEVNULL).returncode == 0,
                       "ffplay binary not installed")
 class TestNaturalEndOfMedia(unittest.TestCase):
+
+    def setUp(self):
+        # with no audio device ffplay exits at once
+        env = mock.patch.dict(os.environ, {"SDL_AUDIODRIVER": "dummy"})
+        env.start()
+        self.addCleanup(env.stop)
 
     def test_natural_track_end_reports_end_of_media_with_uri(self):
         with tempfile.TemporaryDirectory() as d:

@@ -30,15 +30,9 @@ class FFPlayOCPAudioService(AudioPlayerBackend):
     def on_track_start(self, uri: str = ""):
         self.report(PlaybackEvent.TRACK_START, uri=self._loaded_uri)
 
-    def on_track_end(self, uri: str, returncode: int, stopped: bool):
-        """Called from the monitor thread when the process of ``uri`` exits.
-
-        The player knows which process stop() ended, so the event does not
-        depend on the stop flag of the template: a later play() clears it.
-        """
-        if stopped:
-            self.report(PlaybackEvent.STOPPED, uri=uri)
-        elif returncode:
+    def on_track_end(self, uri: str, returncode: int):
+        """Called from the thread of the track when ffplay exits by itself."""
+        if returncode:
             self.report(PlaybackEvent.ERROR, uri=uri,
                         error=f"ffplay exited with code {returncode}")
         else:
@@ -57,11 +51,17 @@ class FFPlayOCPAudioService(AudioPlayerBackend):
     def play(self):
         try:
             self.ffplay.play(self._loaded_uri)
-        except OSError as e:
+        except (OSError, ValueError) as e:  # no ffplay binary, or a uri that is no argument
             self.report(PlaybackEvent.ERROR, error=str(e), uri=self._loaded_uri)
 
     def _stop(self) -> bool:
-        return self.ffplay.stop()
+        """The process is dead and reaped when the player returns, so STOPPED
+        is reported here: it can never follow the start of a later track."""
+        uri = self.ffplay.stop()
+        if uri is None:
+            return False
+        self.report(PlaybackEvent.STOPPED, uri=uri)
+        return True
 
     def pause(self):
         self.ffplay.pause()

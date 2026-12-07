@@ -7,6 +7,7 @@ wiring/contract, not real playback: both the new ovos-media backend and the
 legacy ovos-audio adapter build, expose the right base classes, and the
 supported URIs + entry points are declared correctly.
 """
+import threading
 import unittest
 from unittest.mock import MagicMock, patch
 
@@ -130,6 +131,20 @@ class TestV2EventReporting(unittest.TestCase):
 
         self.assertEqual(seen, [], f"backend emitted state on the bus: {seen}")
 
+    def test_a_uri_that_is_no_argument_reports_error(self):
+        """Popen raises ValueError for a NUL byte: play() must return."""
+        self.popen.fail_next = ValueError("embedded null byte")
+        svc, events = self._service()
+        svc.load_track(URI)
+        # a daemon thread: a play() that blocks must not hang the run
+        played = threading.Thread(target=svc.play, daemon=True)
+        played.start()
+        played.join(5)
+        self.assertFalse(played.is_alive(), "play() did not return")
+        self.assertEqual(events, [(PlaybackEvent.ERROR,
+                                   {"error": "embedded null byte", "uri": URI})])
+        self.assertFalse(svc.stop())
+
 
 @patch("ovos_media_plugin_ffplay.ffplay.subprocess", MagicMock())
 class TestLegacyAdapter(unittest.TestCase):
@@ -155,6 +170,51 @@ class TestLegacyAdapter(unittest.TestCase):
 
     def test_load_service_empty(self):
         self.assertEqual(load_service({"backends": {}}, bus=MagicMock()), [])
+
+
+class TestLegacyTrackCallback(unittest.TestCase):
+    """ovos-audio reads the callback: a track name is a start, None is an end."""
+
+    def setUp(self):
+        self.popen = FakePopen()
+        self.addCleanup(self.popen.patch().stop)
+        self.addCleanup(self.popen.end_all)
+        self.svc = FFPlayAudioService({}, bus=FakeBus(), name='ffplay')
+        self.calls = []
+        self.svc.set_track_start_callback(self.calls.append)
+
+    def play(self, uri):
+        self.svc.load_track(uri)
+        self.svc.play()
+
+    def test_natural_end(self):
+        self.play("a.mp3")
+        self.popen.processes[-1].exit(0)
+        self.popen.settle()
+        self.assertEqual(self.calls, ["a.mp3", None])
+
+    def test_second_track_over_the_first_reports_no_end(self):
+        self.play("a.mp3")
+        self.play("b.mp3")
+        self.popen.settle()
+        self.assertEqual(self.calls, ["a.mp3", "b.mp3"])
+        self.assertFalse(self.popen.processes[0].running)
+
+    def test_stop_reports_one_end(self):
+        self.play("a.mp3")
+        self.svc.stop()
+        self.svc.stop()
+        self.popen.settle()
+        self.assertEqual(self.calls, ["a.mp3", None])
+
+    def test_seek_and_resume_after_stop_start_nothing(self):
+        self.play("a.mp3")
+        self.svc.stop()
+        self.svc.set_track_position(5000)
+        self.svc.resume()
+        self.popen.settle()
+        self.assertEqual(len(self.popen.processes), 1)
+        self.assertEqual(self.calls, ["a.mp3", None])
 
 
 class TestEntryPoints(unittest.TestCase):

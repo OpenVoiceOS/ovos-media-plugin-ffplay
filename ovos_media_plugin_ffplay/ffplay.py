@@ -7,8 +7,10 @@ import time
 from concurrent.futures import Future
 from typing import Callable, List, Optional
 
+from ovos_utils.log import LOG
+
 Callback = Callable[[], None]  # for typing
-EndCallback = Callable[[str, int, bool], None]  # (media_path, exit code, ended by stop())
+EndCallback = Callable[[str, int], None]  # (media_path, exit code)
 
 
 def _die_with_parent() -> None:
@@ -60,11 +62,11 @@ class FFPlayAudioPlayer:
         self.on_resume = on_resume
         self._callbacks_enabled = True
         self._volume = 100
-        # Every play() takes a new turn. The thread of an older turn ends
-        # silently, so a late exit never touches the state of the newer track.
+        # play() and stop() each end the turn of the track before them. The
+        # thread of an ended turn reports nothing, so a late exit never
+        # touches the state of the track that follows.
         self._lock = threading.Lock()
         self._turn: int = 0
-        self._stopped_turn: int = 0
 
     @property
     def volume(self) -> int:
@@ -103,7 +105,7 @@ class FFPlayAudioPlayer:
             start_time (int): position to start playback in seconds
             volume (int): volume from 1 to 100
         """
-        volume = volume or self._volume
+        volume = self._volume if volume is None else volume
         volume = min(100, max(0, volume))
         if start_time:
             cmd = ['ffplay', '-volume', str(volume), '-ss', str(start_time), '-nodisp', '-autoexit', '-vn', media_path]
@@ -117,17 +119,21 @@ class FFPlayAudioPlayer:
             self._volume = volume
             self.end_of_media.clear()
             started = Future()
-            threading.Thread(target=self._run, args=(cmd, media_path, turn, started),
+            announced = threading.Event()
+            threading.Thread(target=self._run,
+                             args=(cmd, media_path, turn, started, announced),
                              daemon=True).start()
             self.process = started.result()
             self.is_playing.set()
             self._start_ts = time.time()
             self._playback_time_accumulator = start_time
-        if self.on_track_start and self._callbacks_enabled:
-            try:
+        try:
+            if self.on_track_start and self._callbacks_enabled:
                 self.on_track_start()
-            except Exception as e:
-                print(f"Error in on_track_start callback: {e}")
+        except Exception:
+            LOG.exception("on_track_start callback failed")
+        finally:
+            announced.set()
 
     def _kill(self) -> None:
         """Kill the running process and reap it. The caller holds the lock."""
@@ -136,33 +142,35 @@ class FFPlayAudioPlayer:
             self.process.wait()  # reap now, a killed child is never reaped by anyone else
             self.process = None
 
-    def _run(self, cmd: List[str], media_path: str, turn: int, started: Future) -> None:
+    def _run(self, cmd: List[str], media_path: str, turn: int,
+             started: Future, announced: threading.Event) -> None:
         """Start ffplay, wait for its exit, then call the end-of-track callback.
 
         One thread does both, because the child dies with the thread that
-        started it. A turn that a newer play() replaced reports nothing.
+        started it. The end is reported after the start, and only while
+        the turn is current.
         """
         try:
             process = subprocess.Popen(cmd, stdout=subprocess.DEVNULL,
                                        stderr=subprocess.DEVNULL,
                                        preexec_fn=_die_with_parent if _libc else None)
-        except OSError as e:
+        except Exception as e:  # play() waits for the result: hand over every failure
             started.set_exception(e)
             return
         started.set_result(process)
         returncode = process.wait()
+        announced.wait()
         with self._lock:
             if turn != self._turn:
                 return
-            stopped = turn == self._stopped_turn
             self.process = None
             self.is_playing.clear()
             self.end_of_media.set()
         if self.on_track_end and self._callbacks_enabled:
             try:
-                self.on_track_end(media_path, returncode, stopped)
-            except Exception as e:
-                print(f"Error in on_track_end callback: {e}")
+                self.on_track_end(media_path, returncode)
+            except Exception:
+                LOG.exception("on_track_end callback failed")
 
     def wait_for_end_of_playback(self):
         self.end_of_media.wait()
@@ -179,8 +187,8 @@ class FFPlayAudioPlayer:
             if self.on_pause and self._callbacks_enabled:
                 try:
                     self.on_pause()
-                except Exception as e:
-                    print(f"Error in on_pause callback: {e}")
+                except Exception:
+                    LOG.exception("on_pause callback failed")
 
     def resume(self) -> None:
         """
@@ -193,25 +201,25 @@ class FFPlayAudioPlayer:
             if self.on_resume and self._callbacks_enabled:
                 try:
                     self.on_resume()
-                except Exception as e:
-                    print(f"Error in on_resume callback: {e}")
+                except Exception:
+                    LOG.exception("on_resume callback failed")
 
-    def stop(self) -> bool:
-        """
-        Stops the media playback and kills the `ffplay` process.
+    def stop(self) -> Optional[str]:
+        """Kill the `ffplay` process and reap it.
 
         Returns:
-            bool: True if a process was playing.
+            the media path of the stopped track, or None if none was playing.
+            The end-of-track callback is not called for it.
         """
         with self._lock:
             if not self.process:
-                return False
-            self._stopped_turn = self._turn
+                return None
+            self._turn += 1
             self._kill()
             self.is_playing.clear()
             self.end_of_media.set()
             self._playback_time_accumulator = self._start_ts = 0
-            return True
+            return self.media_path
 
     def set_track_position(self, seconds: float):
         """
@@ -219,6 +227,8 @@ class FFPlayAudioPlayer:
           Args:
                 seconds (float): number of seconds of final position
         """
+        if not self.process:
+            return
         self._callbacks_enabled = False
         self.play(media_path=self.media_path,
                   start_time=seconds,

@@ -9,6 +9,7 @@ import os
 import threading
 import time
 import unittest
+from unittest import mock
 import wave
 from tempfile import NamedTemporaryFile
 
@@ -34,6 +35,10 @@ def _is_zombie(pid: int) -> bool:
 
 class TestNoZombies(unittest.TestCase):
     def setUp(self):
+        # with no audio device ffplay exits at once
+        env = mock.patch.dict(os.environ, {"SDL_AUDIODRIVER": "dummy"})
+        env.start()
+        self.addCleanup(env.stop)
         self._wav = NamedTemporaryFile(suffix=".wav", delete=False)
         self._wav.close()
         _make_wav(self._wav.name)

@@ -38,7 +38,7 @@ class TestFFPlayConformance(MediaBackendConformanceHarness):
         self.popen.processes[-1].exit(1)
 
     def fail_next_start(self):
-        self.popen.fail_next = True
+        self.popen.fail_next = FileNotFoundError("ffplay")
 
     def start(self, uri):
         """Track A ends by itself while track B is about to start.
@@ -87,30 +87,46 @@ class TestFFPlayConformance(MediaBackendConformanceHarness):
                          [(PlaybackEvent.STOPPED, self.uri_b)],
                          self._describe(self.recorder.since(0)))
 
-    def test_stop_reported_after_the_next_start_is_stopped(self):
-        """The monitor of A reports its stop after B started and cleared
-        the stop flag of the template."""
-        gate, at_gate = threading.Event(), threading.Event()
-        self.addCleanup(gate.set)
-        report_end = self.backend.ffplay.on_track_end
-
-        def held_end(uri, returncode, stopped):
-            at_gate.set()
-            assert gate.wait(self.event_timeout), "the end of A was not released"
-            report_end(uri, returncode, stopped)
-
-        self.backend.ffplay.on_track_end = held_end
+    def test_stop_reports_stopped_before_it_returns(self):
+        """ovos-media reads a STOPPED as a stop of the current track, so it
+        must never follow the start of the next one."""
         self.start(self.uri_a)
-        self.assertTrue(self.backend.stop())
-        self.assertTrue(at_gate.wait(self.event_timeout), "monitor A did not report")
-        self.backend.ffplay.on_track_end = report_end
-        self.start(self.uri_b)
         mark = self.recorder.mark()
-        gate.set()
+        self.assertTrue(self.backend.stop())
+        self.assertEqual([(e, d.get("uri")) for e, d in self.recorder.since(mark)],
+                         [(PlaybackEvent.STOPPED, self.uri_a)])
+        self.start(self.uri_b)
         self.settle()
         self.assertEqual([(e, d.get("uri")) for e, d in self.recorder.since(mark)],
-                         [(PlaybackEvent.STOPPED, self.uri_a)],
-                         self._describe(self.recorder.since(0)))
+                         [(PlaybackEvent.STOPPED, self.uri_a),
+                          (PlaybackEvent.TRACK_START, self.uri_b)])
+
+    def test_stop_names_the_playing_track_not_the_loaded_one(self):
+        self.start(self.uri_a)
+        self.backend.load_track(self.uri_b)
+        mark = self.recorder.mark()
+        self.backend.stop()
+        self.assertEqual([(e, d.get("uri")) for e, d in self.recorder.since(mark)],
+                         [(PlaybackEvent.STOPPED, self.uri_a)])
+
+    def test_end_is_reported_after_the_start(self):
+        """ffplay exits before play() has reported the start."""
+        report_start = self.backend.ffplay.on_track_start
+
+        def slow_start():
+            self.popen.processes[-1].exit(0)
+            self.popen.processes[-1].wait()
+            # the thread of the track has the exit: give it time to report
+            self.recorder.wait_for(PlaybackEvent.END_OF_MEDIA, mark, 0.3)
+            report_start()
+
+        self.backend.ffplay.on_track_start = slow_start
+        mark = self.recorder.mark()
+        self.backend.load_track(self.uri_a)
+        self.backend.play()
+        self.wait_event(PlaybackEvent.END_OF_MEDIA, mark)
+        self.assertEqual([e for e, _ in self.recorder.since(mark)],
+                         [PlaybackEvent.TRACK_START, PlaybackEvent.END_OF_MEDIA])
 
     def test_resume_after_stop_does_nothing(self):
         self.start(self.uri_a)

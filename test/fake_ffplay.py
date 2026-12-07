@@ -101,13 +101,13 @@ class FakePopen:
 
     def __init__(self):
         self.processes = []
-        self.fail_next = False
+        self.fail_next = None  # the exception that the next spawn raises
         RecordingThread.started = []
 
     def __call__(self, cmd, **kwargs):
-        if self.fail_next:
-            self.fail_next = False
-            raise FileNotFoundError("ffplay")
+        if self.fail_next is not None:
+            error, self.fail_next = self.fail_next, None
+            raise error
         process = FakeProcess()
         process.cmd = cmd
         self.processes.append(process)
