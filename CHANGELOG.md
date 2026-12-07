@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.0.0a2](https://github.com/OpenVoiceOS/ovos-media-plugin-ffplay/tree/1.0.0a2) (2026-12-07)
+
+[Full Changelog](https://github.com/OpenVoiceOS/ovos-media-plugin-ffplay/compare/1.0.0a1...1.0.0a2)
+
+**Merged pull requests:**
+
+- test: adopt the ovoscope 1.14 conformance checks [\#18](https://github.com/OpenVoiceOS/ovos-media-plugin-ffplay/pull/18) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
+
 ## [1.0.0a1](https://github.com/OpenVoiceOS/ovos-media-plugin-ffplay/tree/1.0.0a1) (2026-12-07)
 
 [Full Changelog](https://github.com/OpenVoiceOS/ovos-media-plugin-ffplay/compare/0.0.5a1...1.0.0a1)
