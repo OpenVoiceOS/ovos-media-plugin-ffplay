@@ -30,7 +30,7 @@ Homepage = "https://github.com/OpenVoiceOS/ovos-media-plugin-ffplay"
 test = [
     "pytest",
     "pytest-cov",
-    "ovoscope[media]>=1.13.0a3",
+    "ovoscope[media]>=1.14.0a1",
 ]
 
 # new ovos-media backend
