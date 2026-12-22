@@ -23,6 +23,19 @@ Edit your `mycroft.conf` file to expose the ffplay backend.
 }
 ```
 
+## Playback events
+
+ovos-media gets these events from the plugin. Each event carries the uri of its track.
+
+| Event | When |
+| :--- | :--- |
+| `TRACK_START` | The `ffplay` process started. ffplay opens the media after this event. |
+| `END_OF_MEDIA` | ffplay played the track to its end. |
+| `STOPPED` | ovos-media stopped the track. |
+| `ERROR` | ffplay cannot open the media or the audio device, or the process failed. The `error` text is the message of ffplay. |
+
+ffplay exits with code 0 when it cannot open a track. The plugin reads the error output of ffplay to find this case.
+
 ## Python usage
 
 The `FFPlayAudioPlayer` class gives direct access to ffplay.

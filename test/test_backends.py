@@ -65,7 +65,7 @@ class TestV2EventReporting(unittest.TestCase):
     def test_track_start_reports_with_uri(self):
         svc, events = self._service()
         svc.load_track(URI)
-        svc.on_track_start()
+        svc.play()
         self.assertIn((PlaybackEvent.TRACK_START, {"uri": URI}), events)
 
     def test_explicit_stop_reports_stopped_not_end_of_media(self):

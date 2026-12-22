@@ -67,8 +67,6 @@ def play_with(backend, action):
 
 # a track that does not open: ffplay writes the reason and exits with code 0
 
-@pytest.mark.xfail(strict=True, raises=AssertionError,
-                   reason="ovos-media-plugin-ffplay#15")
 @pytest.mark.parametrize("line", [
     f"{A}: Server returned 404 Not Found\n",
     f"Failed to open file '{A}' or configure filtergraph\n",
@@ -85,8 +83,6 @@ def test_track_that_does_not_open_reports_error(popen, line):
     assert events[1:] == [(PlaybackEvent.ERROR, {"uri": A, "error": line.strip()})]
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError,
-                   reason="ovos-media-plugin-ffplay#15")
 def test_missing_file_reports_error_with_the_real_ffplay(monkeypatch, tmp_path):
     monkeypatch.setenv("SDL_AUDIODRIVER", "dummy")
     uri = f"file://{tmp_path}/missing.mp3"
@@ -109,8 +105,6 @@ def test_damaged_track_that_plays_reports_its_end(popen):
 
 # a start that fails over a playing track
 
-@pytest.mark.xfail(strict=True, raises=AttributeError,
-                   reason="ovos-media-plugin-ffplay#17")
 def test_pause_after_a_failed_start_does_nothing(popen):
     backend, events = make_backend()
     start(backend, A)
@@ -120,8 +114,6 @@ def test_pause_after_a_failed_start_does_nothing(popen):
     assert events[-1] == (PlaybackEvent.ERROR, B)
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError,
-                   reason="ovos-media-plugin-ffplay#17")
 def test_failed_volume_change_does_not_silence_the_next_track(popen):
     backend, events = make_backend()
     start(backend, A)
@@ -145,8 +137,6 @@ def test_end_after_a_volume_change(popen):
     assert events == [(PlaybackEvent.TRACK_START, A), (PlaybackEvent.END_OF_MEDIA, A)]
 
 
-@pytest.mark.xfail(strict=True, raises=TypeError,
-                   reason="ovos-media-plugin-ffplay#17")
 def test_legacy_stop_without_a_callback(popen):
     service = FFPlayAudioService({}, FakeBus())
     service.load_track(A)
@@ -163,16 +153,12 @@ def test_stop_during_play_ends_with_stopped(popen):
     assert events == [(PlaybackEvent.STOPPED, A)]
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError,
-                   reason="ovos-media-plugin-ffplay#19")
 def test_switch_during_play_reports_one_start(popen):
     backend, events = make_backend()
     play_with(backend, lambda: start(backend, B))
     assert events == [(PlaybackEvent.TRACK_START, B)]
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError,
-                   reason="ovos-media-plugin-ffplay#19")
 def test_load_during_play_does_not_rename_the_start(popen):
     backend, events = make_backend()
     play_with(backend, lambda: backend.load_track(B))

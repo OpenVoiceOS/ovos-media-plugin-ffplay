@@ -11,6 +11,7 @@ from ovos_utils.log import LOG
 
 Callback = Callable[[], None]  # for typing
 EndCallback = Callable[[str, int], None]  # (media_path, exit code)
+ErrorCallback = Callable[[str, str], None]  # (media_path, message of ffplay)
 
 
 def _die_with_parent() -> None:
@@ -46,9 +47,14 @@ class FFPlayAudioPlayer:
                  on_track_start: Optional[Callback] = None,
                  on_track_end: Optional[EndCallback] = None,
                  on_pause: Optional[Callback] = None,
-                 on_resume: Optional[Callback] = None) -> None:
+                 on_resume: Optional[Callback] = None,
+                 on_track_error: Optional[ErrorCallback] = None) -> None:
         """
         Initializes the FFPlayMediaPlayer with default values.
+
+        on_track_error is called in place of on_track_end for a track that
+        ffplay could not open. Without it, such a track calls on_track_end
+        with exit code 0, the exit code of ffplay.
         """
         self.process: Optional[subprocess.Popen] = None
         self._start_ts: float = 0.0
@@ -60,7 +66,7 @@ class FFPlayAudioPlayer:
         self.on_track_end = on_track_end
         self.on_pause = on_pause
         self.on_resume = on_resume
-        self._callbacks_enabled = True
+        self.on_track_error = on_track_error
         self._volume = 100
         # play() and stop() each end the turn of the track before them. The
         # thread of an ended turn reports nothing, so a late exit never
@@ -105,16 +111,26 @@ class FFPlayAudioPlayer:
             start_time (int): position to start playback in seconds
             volume (int): volume from 1 to 100
         """
+        self._start(media_path, start_time, volume, self.on_track_start)
+
+    def _start(self, media_path: str, start_time: float, volume: Optional[int],
+               on_start: Optional[Callback]) -> None:
+        """Start ffplay in place of the running process.
+
+        on_start is None when the process continues the same track, for a
+        seek or a volume change.
+        """
         volume = self._volume if volume is None else volume
         volume = min(100, max(0, volume))
+        cmd = ['ffplay', '-loglevel', 'error', '-volume', str(volume)]
         if start_time:
-            cmd = ['ffplay', '-volume', str(volume), '-ss', str(start_time), '-nodisp', '-autoexit', '-vn', media_path]
-        else:
-            cmd = ['ffplay', '-volume', str(volume), '-nodisp', '-autoexit', '-vn', media_path]
+            cmd += ['-ss', str(start_time)]
+        cmd += ['-nodisp', '-autoexit', '-vn', media_path]
         with self._lock:
             self._turn += 1
             turn = self._turn
             self._kill()
+            self.is_playing.clear()  # stays clear when ffplay does not start
             self.media_path = media_path
             self._volume = volume
             self.end_of_media.clear()
@@ -128,8 +144,10 @@ class FFPlayAudioPlayer:
             self._start_ts = time.time()
             self._playback_time_accumulator = start_time
         try:
-            if self.on_track_start and self._callbacks_enabled:
-                self.on_track_start()
+            # Not under the lock: the callback can call a verb. A turn that
+            # another thread ended meanwhile reports no start.
+            if on_start and turn == self._turn:
+                on_start()
         except Exception:
             LOG.exception("on_track_start callback failed")
         finally:
@@ -152,12 +170,22 @@ class FFPlayAudioPlayer:
         """
         try:
             process = subprocess.Popen(cmd, stdout=subprocess.DEVNULL,
-                                       stderr=subprocess.DEVNULL,
+                                       stderr=subprocess.PIPE,
+                                       text=True, errors="replace",
                                        preexec_fn=_die_with_parent if _libc else None)
         except Exception as e:  # play() waits for the result: hand over every failure
             started.set_exception(e)
             return
         started.set_result(process)
+        # ffplay exits with code 0 when it cannot open the media or the
+        # audio device; only these lines tell it. The other lines are about
+        # a stream that plays, for example a damaged one.
+        open_errors = (f"{media_path}: ", "Failed to open file '")
+        error = None
+        with process.stderr as lines:
+            for line in lines:
+                if line.startswith(open_errors):
+                    error = line.strip()
         returncode = process.wait()
         announced.wait()
         with self._lock:
@@ -166,11 +194,13 @@ class FFPlayAudioPlayer:
             self.process = None
             self.is_playing.clear()
             self.end_of_media.set()
-        if self.on_track_end and self._callbacks_enabled:
-            try:
+        try:
+            if error and self.on_track_error:
+                self.on_track_error(media_path, error)
+            elif self.on_track_end:
                 self.on_track_end(media_path, returncode)
-            except Exception:
-                LOG.exception("on_track_end callback failed")
+        except Exception:
+            LOG.exception("end of track callback failed")
 
     def wait_for_end_of_playback(self):
         self.end_of_media.wait()
@@ -184,7 +214,7 @@ class FFPlayAudioPlayer:
             self.is_playing.clear()
             self._playback_time_accumulator += time.time() - self._start_ts
             self._start_ts = 0
-            if self.on_pause and self._callbacks_enabled:
+            if self.on_pause:
                 try:
                     self.on_pause()
                 except Exception:
@@ -198,7 +228,7 @@ class FFPlayAudioPlayer:
             self.process.send_signal(signal.SIGCONT)  # Send SIGCONT signal to resume the process
             self.is_playing.set()
             self._start_ts = time.time()
-            if self.on_resume and self._callbacks_enabled:
+            if self.on_resume:
                 try:
                     self.on_resume()
                 except Exception:
@@ -227,13 +257,8 @@ class FFPlayAudioPlayer:
           Args:
                 seconds (float): number of seconds of final position
         """
-        if not self.process:
-            return
-        self._callbacks_enabled = False
-        self.play(media_path=self.media_path,
-                  start_time=seconds,
-                  volume=self._volume)
-        self._callbacks_enabled = True
+        if self.process:
+            self._start(self.media_path, seconds, self._volume, on_start=None)
 
     def set_volume(self, volume: int):
         """
@@ -242,11 +267,8 @@ class FFPlayAudioPlayer:
                 seconds (float): number of seconds of final position
         """
         if self.is_playing.is_set():
-            self._callbacks_enabled = False
-            self.play(media_path=self.media_path,
-                      start_time=self.playback_time / 1000,
-                      volume=volume)
-            self._callbacks_enabled = True
+            self._start(self.media_path, self.playback_time / 1000, volume,
+                        on_start=None)
         else:
             self._volume = volume
 

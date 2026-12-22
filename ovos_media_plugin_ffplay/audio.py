@@ -31,14 +31,18 @@ class FFPlayAudioService(AudioBackend):
                 self.track_info().get('name', self.ffplay.media_path))
 
     def on_track_end(self, uri, returncode):
-        self._track_start_callback(None)
+        self._report_end()
+
+    def _report_end(self):
+        if self._track_start_callback:
+            self._track_start_callback(None)
 
     def play(self, repeat=False):
         self.ffplay.play(self._now_playing)
 
     def stop(self):
         if self.ffplay.stop() is not None:
-            self._track_start_callback(None)
+            self._report_end()
 
     def pause(self):
         self.ffplay.pause()
