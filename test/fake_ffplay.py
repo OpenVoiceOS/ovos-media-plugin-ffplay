@@ -26,7 +26,13 @@ class FakeStderr:
         self._lines.put(line)
 
     def __iter__(self):
-        return iter(self._lines.get, None)
+        while (line := self._lines.get()) is not None:
+            yield line
+            self._lines.task_done()
+
+    def drained(self):
+        """True when the reader handled each line."""
+        return not self._lines.unfinished_tasks
 
     def __enter__(self):
         return self
