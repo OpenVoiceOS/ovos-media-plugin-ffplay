@@ -60,7 +60,7 @@ class FFPlayAudioService(AudioBackend):
         """
         getting the duration of the audio in milliseconds
         """
-        return self.ffplay.track_length  # TODO not supported by ffplay
+        return self.ffplay.track_length
 
     def get_track_position(self) -> int:
         """

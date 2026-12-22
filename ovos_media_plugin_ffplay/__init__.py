@@ -1,4 +1,4 @@
-from typing import List
+from typing import List, Optional
 
 from ovos_media_plugin_ffplay.ffplay import FFPlayAudioPlayer
 from ovos_plugin_manager.templates.media import AudioPlayerBackend, PlaybackEvent
@@ -8,7 +8,6 @@ class FFPlayOCPAudioService(AudioPlayerBackend):
     """
         FFPlay Audio backend
     """
-    can_seek = False
     can_pause = True
 
     def __init__(self, config, bus=None):
@@ -19,6 +18,12 @@ class FFPlayOCPAudioService(AudioPlayerBackend):
         self.normal_volume = self.config.get('initial_volume', 100)
         self.low_volume = self.config.get('low_volume', 50)
         self._loaded_uri = None
+
+    @property
+    def can_seek(self) -> bool:
+        """True when the length of the track is known: ffplay cannot seek in
+        a live stream."""
+        return (self.get_track_length() or -1) > 0
 
     def supported_uris(self) -> List[str]:
         """List of supported uri types.
@@ -74,6 +79,19 @@ class FFPlayOCPAudioService(AudioPlayerBackend):
 
     def resume(self):
         self.ffplay.resume()
+
+    def get_track_length(self) -> Optional[int]:
+        """Milliseconds, -1 for a stream, None when nothing plays or ffplay
+        did not open the track yet."""
+        return self.ffplay.media_length
+
+    def get_track_position(self) -> Optional[int]:
+        """Milliseconds, None when nothing plays."""
+        return self.ffplay.playback_time if self.ffplay.process else None
+
+    def set_track_position(self, milliseconds: int):
+        if self.can_seek:
+            self.ffplay.set_track_position(milliseconds / 1000)
 
     def lower_volume(self):
         self.ffplay.set_volume(self.low_volume)
