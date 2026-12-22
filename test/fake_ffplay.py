@@ -16,6 +16,25 @@ import ovos_media_plugin_ffplay.ffplay as ffplay_engine
 TIMEOUT = 5.0
 
 
+class FakeStderr:
+    """The stderr pipe: yields the lines of the process until it exits."""
+
+    def __init__(self):
+        self._lines = queue.Queue()
+
+    def write(self, line):
+        self._lines.put(line)
+
+    def __iter__(self):
+        return iter(self._lines.get, None)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+
 class FakeProcess:
     _pids = itertools.count(1000)
 
@@ -23,6 +42,7 @@ class FakeProcess:
         self.pid = next(self._pids)
         self.returncode = None
         self.signals = []
+        self.stderr = FakeStderr()
         self.commanded = threading.Event()
         # a test sets it to block the plugin's monitor thread after the exit
         self.hold = None
@@ -39,6 +59,7 @@ class FakeProcess:
 
     def _run(self):
         code = self._codes.get()
+        self.stderr.write(None)  # the end of the pipe
         with self._exited:
             self.returncode = code
             self._exited.notify_all()
@@ -118,7 +139,8 @@ class FakePopen:
         the started patcher."""
         patcher = patch.multiple(
             ffplay_engine,
-            subprocess=SimpleNamespace(Popen=self, DEVNULL=subprocess.DEVNULL),
+            subprocess=SimpleNamespace(Popen=self, DEVNULL=subprocess.DEVNULL,
+                                       PIPE=subprocess.PIPE),
             threading=SimpleNamespace(**{**vars(threading),
                                          "Thread": RecordingThread}))
         patcher.start()
