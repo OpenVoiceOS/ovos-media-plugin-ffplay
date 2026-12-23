@@ -1,92 +1,88 @@
 # ovos-media-plugin-ffplay
 
-This plugin adds ffplay as an audio backend for [ovos-audio](https://github.com/OpenVoiceOS/ovos-audio) and [ovos-media](https://github.com/OpenVoiceOS/ovos-media). It plays media through the `ffplay` command from FFmpeg.
+<!-- agent-hint
+covers: what the plugin does, install, configuration for ovos-media and ovos-audio, one Python example
+source: pyproject.toml, ovos_media_plugin_ffplay/__init__.py, ovos_media_plugin_ffplay/audio.py, ovos_media_plugin_ffplay/ffplay.py
+generated: no
+verify: python3 docs/check_examples.py
+see: docs/index.md
+-->
+
+This [OpenVoiceOS](https://github.com/OpenVoiceOS) plugin plays audio with `ffplay`, the player of FFmpeg.
+It is a playback backend for [ovos-media](https://github.com/OpenVoiceOS/ovos-media) and for the legacy audio service of [ovos-audio](https://github.com/OpenVoiceOS/ovos-audio).
+It plays sound only. For a video file, you hear the audio track.
 
 ## Install
 
-`pip install ovos-media-plugin-ffplay`
+```bash
+uv pip install --prerelease=allow ovos-media-plugin-ffplay
+```
+
+The package has only prerelease versions, so the command needs `--prerelease=allow`.
+
+1. Run the command in the environment that runs ovos-media or ovos-audio.
+2. Install FFmpeg. The `ffplay` command must be on the `PATH`.
+3. Restart ovos-media or ovos-audio.
+
+The plugin needs `ovos-plugin-manager` 3.2.4a1 or later, below 4.
+Use a release of ovos-media or ovos-audio that accepts that range.
 
 ## Configuration
 
-Edit your `mycroft.conf` file to expose the ffplay backend.
+ovos-media loads the plugin with no configuration.
+To make it the preferred audio player, add this to `mycroft.conf`:
 
-```javascript
+```json
+{
+  "enable_old_audioservice": false,
+  "media": {
+    "preferred_audio_services": ["ffplay"]
+  }
+}
+```
+
+The legacy audio service of ovos-audio needs a backend entry:
+
+```json
 {
   "Audio": {
+    "default-backend": "ffplay",
     "backends": {
-      "ffplay": {
-        "type": "ovos_ffplay",
-        "active": true
-      }
+      "ffplay": {"type": "ovos_ffplay", "active": true}
     }
   }
 }
 ```
 
-## Playback events
+The plugin reads two keys from its entry:
 
-ovos-media gets these events from the plugin. Each event carries the uri of its track.
+| Key | Default | Effect |
+| :--- | :--- | :--- |
+| `initial_volume` | `100` | The volume that comes back after the plugin lowers it. It does not set the volume of the first track. |
+| `low_volume` | `50` | The volume while OpenVoiceOS speaks. The legacy service also uses it while OpenVoiceOS listens. |
 
-| Event | When |
-| :--- | :--- |
-| `TRACK_START` | The `ffplay` process started. ffplay opens the media after this event. |
-| `END_OF_MEDIA` | ffplay played the track to its end. |
-| `STOPPED` | ovos-media stopped the track. |
-| `ERROR` | ffplay cannot open the media or the audio device, or the process failed. The `error` text is the message of ffplay. |
+## Example
 
-ffplay exits with code 0 when it cannot open a track. The plugin reads the error output of ffplay to find this case.
-
-## Position, length and seek
-
-The plugin reads the position and the length from the output of ffplay.
-
-- The position is the clock of ffplay. It stays at the start until ffplay plays the first sound.
-- The length is `None` until ffplay opens the media, and `-1` for a live stream.
-- A seek starts ffplay again at the new position, so a short silence is normal. A paused track stays paused.
-- `can_seek` is `True` only when the length is known. A seek in a live stream does nothing.
-
-## Python usage
-
-The `FFPlayAudioPlayer` class gives direct access to ffplay.
+The player class also works without OpenVoiceOS services.
+Replace the path with an audio file or a URL.
 
 ```python
-import time
 from ovos_media_plugin_ffplay.ffplay import FFPlayAudioPlayer
 
-# Example usage: playing an MP3 file from a URL
-url = "https://github.com/OpenVoiceOS/ovos-skill-easter-eggs/raw/refs/heads/dev/sounds/sing/drnimpo-robots.mp3"
-
-# Create player instance
 player = FFPlayAudioPlayer()
-
-# Play media
-player.play(url, volume=100)
-print(f"Playback time: {player.playback_time} ms")
-time.sleep(5)
-print(f"Playback time: {player.playback_time} ms")
-
-# Pause media
-player.pause()
-time.sleep(2)
-print(f"Playback time: {player.playback_time} ms")
-
-# Resume media
-player.resume()
-time.sleep(1)
-player.set_track_position(65)
-print(f"Playback time: {player.playback_time} ms")
-print(f"Volume: {player.volume}")
-time.sleep(3)
-player.set_volume(30)
-print(f"Volume: {player.volume}")
-time.sleep(6)
-player.set_volume(70)
-print(f"Volume: {player.volume}")
+player.play("/path/to/music.mp3", volume=60)
 player.wait_for_end_of_playback()
-
 ```
 
-## Related projects
+## Documentation
 
-- [OpenVoiceOS/ovos-audio](https://github.com/OpenVoiceOS/ovos-audio): the audio service that loads this plugin
-- [OpenVoiceOS/ovos-media](https://github.com/OpenVoiceOS/ovos-media): the media service that loads this plugin
+| Page | What you get there |
+| :--- | :--- |
+| [Configuration](docs/configuration.md) | Entry points, backend names and every key that selects or tunes the plugin |
+| [Playback](docs/playback.md) | Events, position, seek, pause, volume and limits |
+| [Python API](docs/python.md) | The methods, properties and callbacks of `FFPlayAudioPlayer` |
+| [OVOS technical manual: media plugins](https://openvoiceos.github.io/beta-technical-manual/media-plugins/) | The other playback plugins |
+
+## License
+
+Apache License 2.0. See [LICENSE](LICENSE).
