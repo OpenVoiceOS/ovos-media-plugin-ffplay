@@ -36,6 +36,15 @@ ovos-media gets these events from the plugin. Each event carries the uri of its 
 
 ffplay exits with code 0 when it cannot open a track. The plugin reads the error output of ffplay to find this case.
 
+## Position, length and seek
+
+The plugin reads the position and the length from the output of ffplay.
+
+- The position is the clock of ffplay. It stays at the start until ffplay plays the first sound.
+- The length is `None` until ffplay opens the media, and `-1` for a live stream.
+- A seek starts ffplay again at the new position, so a short silence is normal. A paused track stays paused.
+- `can_seek` is `True` only when the length is known. A seek in a live stream does nothing.
+
 ## Python usage
 
 The `FFPlayAudioPlayer` class gives direct access to ffplay.
