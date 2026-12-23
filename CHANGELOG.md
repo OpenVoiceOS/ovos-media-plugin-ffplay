@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.0.1a1](https://github.com/OpenVoiceOS/ovos-media-plugin-ffplay/tree/1.0.1a1) (2026-12-23)
+
+[Full Changelog](https://github.com/OpenVoiceOS/ovos-media-plugin-ffplay/compare/1.0.0a2...1.0.1a1)
+
+**Merged pull requests:**
+
+- fix: report a track that does not open as ERROR, and keep the events of a track in order [\#20](https://github.com/OpenVoiceOS/ovos-media-plugin-ffplay/pull/20) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
+
 ## [1.0.0a2](https://github.com/OpenVoiceOS/ovos-media-plugin-ffplay/tree/1.0.0a2) (2026-12-07)
 
 [Full Changelog](https://github.com/OpenVoiceOS/ovos-media-plugin-ffplay/compare/1.0.0a1...1.0.0a2)
