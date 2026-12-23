@@ -14,7 +14,8 @@ class FFPlayOCPAudioService(AudioPlayerBackend):
     def __init__(self, config, bus=None):
         super().__init__(config, bus)
         self.ffplay = FFPlayAudioPlayer(on_track_start=self.on_track_start,
-                                        on_track_end=self.on_track_end)
+                                        on_track_end=self.on_track_end,
+                                        on_track_error=self.on_track_error)
         self.normal_volume = self.config.get('initial_volume', 100)
         self.low_volume = self.config.get('low_volume', 50)
         self._loaded_uri = None
@@ -28,7 +29,8 @@ class FFPlayOCPAudioService(AudioPlayerBackend):
         return ['file', 'http', 'https']
 
     def on_track_start(self, uri: str = ""):
-        self.report(PlaybackEvent.TRACK_START, uri=self._loaded_uri)
+        # not _loaded_uri: the host can load the next track during play()
+        self.report(PlaybackEvent.TRACK_START, uri=self.ffplay.media_path)
 
     def on_track_end(self, uri: str, returncode: int):
         """Called from the thread of the track when ffplay exits by itself."""
@@ -37,6 +39,10 @@ class FFPlayOCPAudioService(AudioPlayerBackend):
                         error=f"ffplay exited with code {returncode}")
         else:
             self.report(PlaybackEvent.END_OF_MEDIA, uri=uri)
+
+    def on_track_error(self, uri: str, error: str):
+        """Called from the thread of the track when ffplay cannot open it."""
+        self.report(PlaybackEvent.ERROR, uri=uri, error=error)
 
     def load_track(self, uri: str, metadata: dict = None) -> bool:
         """Load a track for playback.
