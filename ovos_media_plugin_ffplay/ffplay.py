@@ -130,14 +130,14 @@ class FFPlayAudioPlayer:
             start_time (int): position to start playback in seconds
             volume (int): volume from 1 to 100
         """
-        self._start(media_path, start_time, volume)
+        self._start(media_path, start_time, volume, self.on_track_start)
 
     def _start(self, media_path: str, start_time: float, volume: Optional[int],
-               restart: bool = False, paused: bool = False) -> None:
+               on_start: Optional[Callback], paused: bool = False) -> None:
         """Start ffplay in place of the running process.
 
-        With restart, the process continues the same track, for a seek or a
-        volume change: no start is reported and the length stays known.
+        on_start is None when the process continues the same track, for a
+        seek or a volume change: the length stays known.
         """
         volume = self._volume if volume is None else volume
         volume = min(100, max(0, volume))
@@ -151,7 +151,7 @@ class FFPlayAudioPlayer:
             self._kill()
             self.is_playing.clear()  # stays clear when ffplay does not start
             self.media_path = media_path
-            if not restart:
+            if on_start:
                 self._length = None
             self._volume = volume
             self.end_of_media.clear()
@@ -170,8 +170,8 @@ class FFPlayAudioPlayer:
         try:
             # Not under the lock: the callback can call a verb. A turn that
             # another thread ended meanwhile reports no start.
-            if self.on_track_start and not restart and turn == self._turn:
-                self.on_track_start()
+            if on_start and turn == self._turn:
+                on_start()
         except Exception:
             LOG.exception("on_track_start callback failed")
         finally:
@@ -271,6 +271,7 @@ class FFPlayAudioPlayer:
                 return
             self.process.send_signal(signal.SIGCONT)  # Send SIGCONT signal to resume the process
             self.is_playing.set()  # the next clock of ffplay moves the position
+            self._start_ts = time.time()
         if self.on_resume:
             try:
                 self.on_resume()
@@ -301,7 +302,7 @@ class FFPlayAudioPlayer:
                 seconds (float): number of seconds of final position
         """
         if self.process:
-            self._start(self.media_path, seconds, self._volume, restart=True,
+            self._start(self.media_path, seconds, self._volume, on_start=None,
                         paused=not self.is_playing.is_set())
 
     def set_volume(self, volume: int):
@@ -312,7 +313,7 @@ class FFPlayAudioPlayer:
         """
         if self.is_playing.is_set():
             self._start(self.media_path, self.playback_time / 1000, volume,
-                        restart=True)
+                        on_start=None)
         else:
             self._volume = volume
 
