@@ -32,6 +32,9 @@ SDL_AUDIODRIVER=dummy .venv/bin/pytest test -v
 uvx ruff check .
 ```
 
+`.github/workflows/opm-check.yml` reports whether `ovos-plugin-manager` finds the plugin and can import it.
+The job does not fail when the import fails or the plugin is not found, so read the report.
+
 Check the documentation against the source:
 
 ```bash
@@ -44,4 +47,3 @@ python3 docs/check_examples.py
 - `test/test_conformance.py`: the ovos-media backend passes the ovoscope media backend conformance checks.
 - `test/test_backends.py`: the ovos-media backend emits no `ovos.common_play.*` state message. It reports events.
 - `test/test_reap.py`: no `ffplay` process stays as a zombie, and `ffplay` outlives the thread that calls `play()`.
-- `.github/workflows/opm-check.yml`: `ovos-plugin-manager` finds the plugin and can import it.

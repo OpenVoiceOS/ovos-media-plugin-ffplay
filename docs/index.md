@@ -8,7 +8,8 @@ verify: python3 docs/check_examples.py
 see: configuration.md, playback.md, python.md
 -->
 
-The plugin plays the audio of OpenVoiceOS through one `ffplay` process for each track.
+The plugin plays OpenVoiceOS media with `ffplay`.
+Each backend runs one `ffplay` process at a time.
 
 ```mermaid
 flowchart LR

@@ -18,7 +18,7 @@ It plays sound only. For a video file, you hear the audio track.
 uv pip install --prerelease=allow ovos-media-plugin-ffplay
 ```
 
-The package has only prerelease versions, so the command needs `--prerelease=allow`.
+The plugin needs a prerelease of `ovos-plugin-manager`, so the command needs `--prerelease=allow`.
 
 1. Run the command in the environment that runs ovos-media or ovos-audio.
 2. Install FFmpeg. The `ffplay` command must be on the `PATH`.
