@@ -63,14 +63,14 @@ The volume behaves in this way:
 
 - A volume change during playback starts `ffplay` again at the same position.
 - The plugin keeps the last volume for the next track.
-- The legacy service also sets `initial_volume` when it stops a track. It does the same when a play request replaces a track or follows its end. Each later track thus starts at `initial_volume`.
-- The first track plays at volume 100, whatever `initial_volume` is.
+- The legacy service also sets `initial_volume` when it stops a track. It does the same when a play request replaces a track or follows its end. The next track then starts at `initial_volume`. A skip to the next or previous track keeps the last volume.
+- The first track plays at volume 100, whatever `initial_volume` is. See [issue 24](https://github.com/OpenVoiceOS/ovos-media-plugin-ffplay/issues/24).
 - A volume change in a pause does not apply at the resume. The track keeps the old volume until the next volume change, seek or track. See [issue 22](https://github.com/OpenVoiceOS/ovos-media-plugin-ffplay/issues/22).
 
 ## Limits of the legacy service
 
 - The service gets only the track start and the track end from the plugin.
-- A track that `ffplay` cannot open, or that ends with an error code, counts as a track end and not as an error.
+- A track that `ffplay` cannot open, or that ends with an error code, counts as a track end and not as an error. See [issue 23](https://github.com/OpenVoiceOS/ovos-media-plugin-ffplay/issues/23).
 - When a track ends, the backend does not start the next track of its list.
 - The backend ignores the repeat flag.
 
