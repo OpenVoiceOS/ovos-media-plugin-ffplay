@@ -16,7 +16,7 @@ Each event carries the URI of its track.
 
 | Event | When |
 | :--- | :--- |
-| `TRACK_START` | The `ffplay` process started. `ffplay` opens the media after this event. |
+| `TRACK_START` | The `ffplay` process started. The event does not wait until `ffplay` opens the media. |
 | `END_OF_MEDIA` | `ffplay` played the track to its end. |
 | `STOPPED` | ovos-media stopped the track. |
 | `ERROR` | `ffplay` did not start, could not open the track, or failed. |
@@ -63,6 +63,7 @@ The volume behaves in this way:
 
 - A volume change during playback starts `ffplay` again at the same position.
 - The plugin keeps the last volume for the next track.
+- The legacy service also sets `initial_volume` when it stops a track. It does the same when a play request replaces a track or follows its end. Each later track thus starts at `initial_volume`.
 - The first track plays at volume 100, whatever `initial_volume` is.
 - A volume change in a pause does not apply at the resume. The track keeps the old volume until the next volume change, seek or track. See [issue 22](https://github.com/OpenVoiceOS/ovos-media-plugin-ffplay/issues/22).
 
