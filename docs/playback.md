@@ -71,8 +71,8 @@ The volume behaves in this way:
 
 - The service gets only the track start and the track end from the plugin.
 - A track that `ffplay` cannot open, or that ends with an error code, counts as a track end and not as an error. See [issue 23](https://github.com/OpenVoiceOS/ovos-media-plugin-ffplay/issues/23).
-- When a track ends, the backend does not start the next track of its list.
-- The backend ignores the repeat flag.
+- A legacy backend is single-track by design, and OCP handles the playlists. When a track ends, the backend thus does not start the next track of its list.
+- For the same reason, the backend ignores the repeat flag.
 
 ---
 [← Prev](configuration.md) · [Home](index.md) · [Next →](python.md)
